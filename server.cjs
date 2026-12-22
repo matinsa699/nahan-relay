@@ -25,6 +25,10 @@ function finish(g,status){
 }
 const server=http.createServer(async(req,res)=>{
   const done=code=>{res.writeHead(code);res.end();};
+  if(req.method==='GET'&&req.url==='/health'){
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
+    return res.end(JSON.stringify({service:'nahan',economy:1,pushConfigured:!!messaging}));
+  }
   if(req.method!=='POST'||req.headers['content-type']!=='application/json')return done(400);
   try{
     let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>4096)return done(413);}
@@ -45,14 +49,15 @@ const server=http.createServer(async(req,res)=>{
 const wss=new WebSocketServer({server,maxPayload:65536,perMessageDeflate:false});
 wss.on('connection',(ws,req)=>{
   ws.on('error',()=>ws.terminate());
-  const match=/^\/(?:(dial|join)\/)?([\w-]{43})$/.exec(req.url);
+  const match=/^\/(?:(dial|join|eco|accept)\/)?([\w-]{43})$/.exec(req.url);
   if(req.headers.origin!=='https://appassets.androidplatform.net'||!match||wss.clients.size>200)return ws.terminate();
-  const [,mode,id]=match,key=(mode?'call:':'manual:')+id;
+  const [,mode,id]=match,eco=mode==='eco'||mode==='accept',key=(eco?'eco:':mode?'call:':'manual:')+id;
   let g=rooms.get(key);
+  if((mode==='accept'&&!g)||(mode==='eco'&&g))return ws.terminate();
   if((mode==='join'&&!g?.token)||(mode==='dial'&&g)||g?.paired)return ws.terminate();
   if(!g){
     g={key,peers:[],paired:false};rooms.set(key,g);
-    g.timer=setTimeout(()=>finish(g,'expired'),mode?45000:95000);
+    g.timer=setTimeout(()=>finish(g,'expired'),eco?120000:mode?45000:95000);
   }
   g.peers.push(ws);ws.alive=true;ws.on('pong',()=>ws.alive=true);
   ws.on('close',()=>finish(g));let count=0;
@@ -72,6 +77,7 @@ wss.on('connection',(ws,req)=>{
     if(++count>2)return ws.terminate();
     for(const other of g.peers)if(other!==ws)other.send(data,{binary:false});
   });
+  if(mode==='eco')ws.send('eco-ready');
   if(g.peers.length===2){clearTimeout(g.timer);g.paired=true;for(const peer of g.peers)peer.send('paired');}
 });
 setInterval(()=>{for(const peer of wss.clients){if(!peer.alive)peer.terminate();else{peer.alive=false;peer.ping();}}},25000).unref();
