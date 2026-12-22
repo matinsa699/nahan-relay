@@ -1,0 +1,1 @@
+{"private":true,"dependencies":{"ws":"^8.18.3","firebase-admin":"^13.0.0"},"scripts":{"start":"node server.cjs"}}
